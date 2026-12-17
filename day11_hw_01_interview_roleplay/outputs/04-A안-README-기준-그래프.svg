@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="900" viewBox="0 0 1480 900" role="img" aria-labelledby="title description">
+<title id="title">README 최종 선택 그래프 구조도: A안</title>
+<desc id="description">A안의 노드와 흐름. 입력분류에서 select_interviewer를 거쳐 make_question으로 연결됩니다. 안내응답은 별도 노드가 아니며 END로 바로 연결됩니다.</desc>
+<defs>
+  <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#222"/></marker>
+  <style>
+    text{font-family:Arial,'Apple SD Gothic Neo',sans-serif;fill:#171717}
+    .node{fill:#fff;stroke:#171717;stroke-width:2}
+    .terminal{fill:#171717;stroke:#171717;stroke-width:2}
+    .terminalText{fill:#fff;font-size:18px;font-weight:700}
+    .name{font-size:18px;font-weight:700}
+    .role{font-size:15px;fill:#555}
+    .edge{fill:none;stroke:#222;stroke-width:2;marker-end:url(#arrow)}
+    .edgeText{font-size:15px;fill:#333;paint-order:stroke;stroke:#fff;stroke-width:6px;stroke-linejoin:round}
+    .title{font-size:27px;font-weight:700}
+    .noteTitle{font-size:17px;font-weight:700}
+    .note{font-size:15px;fill:#333}
+    .warning{stroke:#a33;stroke-width:2.5;stroke-dasharray:8 6}
+    .warnText{font-size:15px;fill:#8b2020}
+  </style>
+</defs>
+<rect x="0" y="0" width="1480" height="900" fill="#fff"/>
+<text class="title" x="54" y="54">A안 · README에 적힌 노드와 엣지</text>
+<text class="role" x="54" y="82">README의 ‘최종 선택한 그래프 구조도’에 사용자가 지정한 연결 수정을 반영했습니다.</text>
+<!-- Nodes explicitly named in the node list -->
+<rect class="node" x="75" y="355" width="205" height="74" rx="12"/><text class="name" x="177" y="385" text-anchor="middle">입력분류</text><text class="role" x="177" y="409" text-anchor="middle">엣지에만 기재됨</text>
+<rect class="node" x="420" y="265" width="230" height="74" rx="12"/><text class="name" x="535" y="295" text-anchor="middle">select_interviewer</text><text class="role" x="535" y="319" text-anchor="middle">면접관 선택 노드</text>
+<rect class="node" x="420" y="405" width="230" height="74" rx="12"/><text class="name" x="535" y="435" text-anchor="middle">check_answer</text><text class="role" x="535" y="459" text-anchor="middle">답변 채점 노드</text>
+<rect class="node" x="420" y="545" width="230" height="74" rx="12"/><text class="name" x="535" y="575" text-anchor="middle">respond_result</text><text class="role" x="535" y="599" text-anchor="middle">결과 응답 노드</text>
+<rect class="node" x="420" y="685" width="230" height="74" rx="12"/><text class="name" x="535" y="715" text-anchor="middle">speak_chat</text><text class="role" x="535" y="739" text-anchor="middle">잡담 응답 노드</text>
+<path class="node" d="M850 355 H1050 L1080 392 L1050 429 H850 L820 392 Z"/><text class="name" x="950" y="387" text-anchor="middle">채점수가 4 이하</text><text class="role" x="950" y="410" text-anchor="middle">또는 5 이상</text>
+<rect class="node" x="1170" y="235" width="220" height="74" rx="12"/><text class="name" x="1280" y="265" text-anchor="middle">make_question</text><text class="role" x="1280" y="289" text-anchor="middle">질문 생성 노드</text>
+<rect class="node" x="1170" y="535" width="220" height="74" rx="12"/><text class="name" x="1280" y="565" text-anchor="middle">결과 응답</text><text class="role" x="1280" y="589" text-anchor="middle">respond_result</text>
+<rect class="terminal" x="60" y="115" width="92" height="46" rx="23"/><text class="terminalText" x="106" y="144" text-anchor="middle">START</text>
+<rect class="terminal" x="1344" y="730" width="80" height="46" rx="23"/><text class="terminalText" x="1384" y="759" text-anchor="middle">END</text>
+<!-- Literal edges from the README -->
+<path class="edge" d="M106 161 V280 H75 V392"/>
+<path id="classify-to-select-interviewer" class="edge" d="M177 355 V220 H535 V265"/><text class="edgeText" x="320" y="208">면접관 선택</text>
+<path id="select-interviewer-to-question" class="edge" d="M650 302 H710 V200 H1280 V235"/>
+<path class="edge" d="M280 392 H315 V780 H1344 V753"/><text class="edgeText" x="820" y="767">안내응답 → END</text>
+<path class="edge" d="M280 392 H420"/><text class="edgeText" x="343" y="382">답변 채점</text>
+<path class="edge" d="M280 392 H350 V582 H420"/><text class="edgeText" x="345" y="565">결과 응답</text>
+<path class="edge" d="M280 392 H340 V722 H420"/><text class="edgeText" x="345" y="706">잡담 응답</text>
+<!-- Listed response paths into question node -->
+<path class="edge" d="M650 442 H760 V272 H1170"/>
+<path class="edge" d="M650 582 H760 V272 H1170"/>
+<path class="edge" d="M650 722 H760 V272 H1170"/>
+<path class="edge" d="M650 442 H820"/>
+<path class="edge" d="M950 355 V310 H1170"/><text class="edgeText" x="1004" y="326">4 이하 → 질문 생성</text>
+<path class="edge" d="M950 429 V572 H1170"/><text class="edgeText" x="1005" y="490">5 이상 → 결과 응답</text>
+<!-- Explicit END edges -->
+<path class="edge" d="M1280 309 V730 H1344"/>
+<path class="edge" d="M1390 572 H1437 V753 H1424"/>
+<rect x="54" y="805" width="1372" height="62" fill="#f6f6f6" stroke="#bbb"/>
+<text class="noteTitle" x="74" y="832">그림 판독 메모</text>
+<text class="note" x="74" y="855">입력분류 → select_interviewer → make_question으로 연결됩니다. 안내응답 흐름은 입력분류에서 END로 바로 이어집니다.</text>
+</svg>
