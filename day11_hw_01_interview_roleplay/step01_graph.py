@@ -6,10 +6,12 @@ from typing import Annotated, Literal, TypedDict
 
 import httpx2
 from dotenv import dotenv_values
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
+from langchain_upstage import ChatUpstage
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langchain_typesafe import Choice, TypeSafeClassifier
+from pydantic import BaseModel, Field
 
 
 HERE = Path(__file__).resolve().parent
@@ -28,6 +30,20 @@ class InterviewState(TypedDict):
     input_type: INPUT_TYPES | None
     input_probabilities: dict[str, float]
     interviewer_probabilities: dict[str, float]
+    round_number: int
+    asked_questions: list[str]
+    scores: list[int]
+    feedback_history: list[dict]
+
+
+class QuestionOutput(BaseModel):
+    question: str = Field(description="지원자에게 할 면접 질문 하나")
+
+
+class AnswerEvaluation(BaseModel):
+    score: int = Field(ge=1, le=5, description="답변 점수, 정수 1~5")
+    good_points: list[str] = Field(description="답변에서 잘한 점")
+    improvements: list[str] = Field(description="답변에서 고칠 점")
 
 
 INPUT_QUESTION = Choice(
@@ -71,6 +87,20 @@ def load_jev() -> TypeSafeClassifier:
     return TypeSafeClassifier(
         model="jev", api_key=api_key,
         base_url="https://api.timelyrouter.ai", client=client,
+    )
+
+
+def load_solar() -> ChatUpstage:
+    """저장소 루트의 키로 수업에서 정한 Solar 모델을 준비합니다."""
+    roots = [folder for folder in [HERE, *HERE.parents]
+             if (folder / ".env").is_file() and (folder / "pyproject.toml").is_file()]
+    env = dotenv_values(roots[0] / ".env") if roots else {}
+    api_key = env.get("UPSTAGE_API_KEY") or os.getenv("UPSTAGE_API_KEY")
+    if not api_key:
+        raise RuntimeError("저장소 루트 .env에 UPSTAGE_API_KEY를 설정하세요.")
+    return ChatUpstage(
+        model="solar-mini-4-5", base_url="https://api.upstage.ai/v1",
+        api_key=api_key, temperature=0,
     )
 
 
@@ -154,6 +184,105 @@ def route_by_input(state: InterviewState) -> str:
     return END
 
 
+def _interviewer_style(interviewer: str) -> str:
+    """선택한 면접관 유형의 질문 관점을 돌려줍니다."""
+    return {
+        "기술": "직무 지식과 기술 선택의 근거, 문제 해결 과정을 확인한다.",
+        "인성": "지원자의 경험, 협업 방식, 갈등 해결과 배운 점을 확인한다.",
+        "압박": "주장의 근거와 한계를 날카롭게 검증한다. 모욕하거나 비하하지 않는다.",
+    }[interviewer]
+
+
+def _question_key(question: str) -> str:
+    """질문 중복 비교를 위해 공백과 대소문자 차이를 정리합니다."""
+    return " ".join(question.split()).casefold()
+
+
+def make_question(state: InterviewState) -> dict:
+    """회사·직무·면접관에 맞는 질문 하나를 만들고 State에 기록합니다."""
+    model = load_solar().with_structured_output(QuestionOutput)
+    previous = state.get("asked_questions", [])
+    round_number = state.get("round_number", 1)
+    style = _interviewer_style(state["interviewer"])
+    system = SystemMessage(content=(
+        "[역할] 너는 지원자를 면접하는 한국어 면접관이다.\n"
+        f"[배경] 지원 회사: {state['company']} / 지원 직무: {state['job_role']} / "
+        f"면접관: {state['interviewer']} / 관점: {style} / 라운드: {round_number}/5\n"
+        f"[규칙] 회사와 직무에 맞는 질문을 하나만 만든다. 직무 관련성을 우선하며, "
+        "입력되지 않은 회사의 내부 정보나 채용 기준을 사실처럼 지어내지 않는다. "
+        "이전 질문과 같은 질문을 반복하지 않는다.\n이전 질문 목록: "
+        f"{previous}\n[출력 형식] Pydantic 구조화 결과의 question에 질문 한 문장만 넣는다."
+    ))
+    response = model.invoke([system, HumanMessage(content="이번 라운드의 면접 질문 하나를 만들어 줘.")])
+    question = response.question.strip()
+    if _question_key(question) in {_question_key(item) for item in previous}:
+        retry_system = SystemMessage(content=(
+            system.content + "\n방금 생성한 질문도 이미 나온 질문과 같습니다. "
+            "질문 관점이나 상황을 바꿔 완전히 다른 질문 하나를 만들어 주세요."
+        ))
+        response = model.invoke([retry_system, HumanMessage(content="중복되지 않는 질문 하나를 다시 만들어 줘.")])
+        question = response.question.strip()
+        if _question_key(question) in {_question_key(item) for item in previous}:
+            raise ValueError("Solar가 중복 질문을 다시 반환해 질문 생성을 멈췄습니다.")
+    return {
+        "current_question": question,
+        "asked_questions": [*previous, question],
+        "messages": [AIMessage(content=question)],
+    }
+
+
+def check_answer(state: InterviewState) -> dict:
+    """현재 질문에 대한 답변을 정해진 기준으로 구조화 채점합니다."""
+    answer_text = latest_user_message(state)
+    question = state.get("current_question")
+    if not question:
+        raise ValueError("채점할 현재 질문이 없습니다.")
+    rubric = (
+        "1점: 답변이 없거나 질문에 답하지 못함. "
+        "2점: 관련 내용은 있으나 근거와 설명이 부족함. "
+        "3점: 기본 방향은 맞지만 구체성이나 완성도가 부족함. "
+        "4점: 구조와 근거가 분명하고 구체적인 방법을 제시함. "
+        "5점: 정확한 설명에 더해 우선순위, 근거, 검증과 후속 조치까지 충실함."
+    )
+    system = SystemMessage(content=(
+        "너는 한국어 기술·직무 면접 답변을 평가하는 면접관이다. "
+        "질문과 답변에 실제로 적힌 내용만 근거로 평가한다. "
+        "‘잘 모르겠습니다’와 같은 짧은 답도 그대로 평가하며, 잘한 점이 없으면 빈 목록을 반환한다. "
+        f"점수 기준: {rubric} 점수는 정수 1~5다."
+    ))
+    prompt = HumanMessage(content=(
+        f"회사: {state['company']}\n직무: {state['job_role']}\n"
+        f"면접관: {state['interviewer']}\n질문: {question}\n답변: {answer_text}"
+    ))
+    evaluation = load_solar().with_structured_output(AnswerEvaluation).invoke([system, prompt])
+    round_number = state.get("round_number", 1)
+    scores = [*state.get("scores", []), evaluation.score]
+    feedback = {
+        "round_number": round_number,
+        "question": question,
+        "answer": answer_text,
+        **evaluation.model_dump(),
+    }
+    history = [*state.get("feedback_history", []), feedback]
+    message = (
+        f"{round_number}라운드 채점: {evaluation.score}/5\n"
+        f"잘한 점: {'; '.join(evaluation.good_points) if evaluation.good_points else '없음'}\n"
+        f"고칠 점: {'; '.join(evaluation.improvements)}"
+    )
+    return {
+        "scores": scores,
+        "feedback_history": history,
+        "round_number": min(round_number + 1, 5),
+        "current_question": None,
+        "messages": [AIMessage(content=message)],
+    }
+
+
+def route_after_check(state: InterviewState) -> str:
+    """다섯 답변을 채점했으면 결과 자리 표시 노드로, 그 전이면 다음 질문으로 보냅니다."""
+    return "respond_result" if len(state.get("scores", [])) >= 5 else "make_question"
+
+
 def placeholder(node_name: str):
     """아직 구현하지 않은 기능의 도착 여부를 보여 주는 자리 표시 노드를 만듭니다."""
     def node(_state: InterviewState) -> dict:
@@ -165,10 +294,9 @@ def build_graph():
     builder = StateGraph(InterviewState)
     builder.add_node("classify_input", classify_input)
     builder.add_node("select_interviewer", select_interviewer)
-    builder.add_node("check_answer", placeholder("check_answer"))
+    builder.add_node("check_answer", check_answer)
     builder.add_node("respond_result", placeholder("respond_result"))
-    builder.add_node("make_question", placeholder("make_question"))
-    # README 상세 엣지는 잡담을 END로 보냅니다. speak_chat은 이름만 등록된 미연결 노드입니다.
+    builder.add_node("make_question", make_question)
     builder.add_node("speak_chat", placeholder("speak_chat"))
     builder.add_edge(START, "classify_input")
     builder.add_conditional_edges(
@@ -184,7 +312,11 @@ def build_graph():
         },
     )
     builder.add_edge("select_interviewer", "make_question")
-    for node_name in ("check_answer", "respond_result", "make_question", "speak_chat"):
+    builder.add_conditional_edges(
+        "check_answer", route_after_check,
+        {"make_question": "make_question", "respond_result": "respond_result"},
+    )
+    for node_name in ("respond_result", "make_question", "speak_chat"):
         builder.add_edge(node_name, END)
     return builder.compile()
 
