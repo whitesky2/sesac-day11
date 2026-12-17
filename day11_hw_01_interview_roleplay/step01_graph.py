@@ -358,7 +358,7 @@ def placeholder(node_name: str):
     return node
 
 
-def build_graph():
+def build_graph(checkpointer=None):
     builder = StateGraph(InterviewState)
     builder.add_node("classify_input", classify_input)
     builder.add_node("select_interviewer", select_interviewer)
@@ -386,7 +386,7 @@ def build_graph():
     )
     for node_name in ("respond_result", "make_question", "speak_chat"):
         builder.add_edge(node_name, END)
-    return builder.compile()
+    return builder.compile(checkpointer=checkpointer)
 
 
 graph = build_graph()
