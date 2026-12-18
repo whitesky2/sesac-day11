@@ -2,8 +2,10 @@
 
 import sqlite3
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from langchain_core.messages import HumanMessage
@@ -13,6 +15,7 @@ from step01_graph import HERE, InterviewState, build_graph
 
 
 DATABASE_PATH = HERE / "checkpoint.db"
+ProgressCallback = Callable[[dict, float], None]
 
 
 def connect_session_database(database_path: Path = DATABASE_PATH) -> sqlite3.Connection:
@@ -48,12 +51,28 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _stream_graph(
+    graph: Any,
+    inputs: dict,
+    config: dict,
+    progress_callback: ProgressCallback | None,
+) -> None:
+    """노드가 끝날 때 진행 정보와 해당 노드의 처리 시간을 전달합니다."""
+    step_started = perf_counter()
+    for update in graph.stream(inputs, config, stream_mode="updates"):
+        elapsed = perf_counter() - step_started
+        if progress_callback:
+            progress_callback(update, elapsed)
+        step_started = perf_counter()
+
+
 def create_session(
     connection: sqlite3.Connection,
     graph: Any,
     company: str,
     job_role: str,
     interviewer_request: str,
+    progress_callback: ProgressCallback | None = None,
 ) -> tuple[str, dict]:
     """새 UUID 세션의 첫 그래프 턴을 실행하고 목록 메타데이터를 저장합니다."""
     thread_id = str(uuid.uuid4())
@@ -73,7 +92,7 @@ def create_session(
         "feedback_history": [],
     }
 
-    graph.invoke(initial_state, config)
+    _stream_graph(graph, initial_state, config, progress_callback)
     state = graph.get_state(config).values
     created_at = _now()
     connection.execute(
@@ -113,13 +132,20 @@ def resume_session(
     graph: Any,
     thread_id: str,
     user_message: str,
+    progress_callback: ProgressCallback | None = None,
 ) -> dict:
     """같은 thread_id로 사용자 메시지 하나를 이어 실행합니다."""
     config = _config(thread_id)
-    graph.invoke({"messages": [HumanMessage(content=user_message)]}, config)
+    _stream_graph(
+        graph,
+        {"messages": [HumanMessage(content=user_message)]},
+        config,
+        progress_callback,
+    )
+    state = graph.get_state(config).values
     connection.execute(
-        "UPDATE interview_sessions SET updated_at = ? WHERE thread_id = ?",
-        (_now(), thread_id),
+        "UPDATE interview_sessions SET updated_at = ?, interviewer = ? WHERE thread_id = ?",
+        (_now(), state.get("interviewer"), thread_id),
     )
     connection.commit()
-    return graph.get_state(config).values
+    return state

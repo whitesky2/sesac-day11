@@ -1,6 +1,7 @@
 """1단계 면접 롤플레잉 그래프: 입력 분류, 면접관 선택, 유형별 라우팅."""
 
 import os
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, TypedDict
 
@@ -84,6 +85,7 @@ INTERVIEWER_QUESTION = Choice(
 )
 
 
+@lru_cache(maxsize=1)
 def load_jev() -> TypeSafeClassifier:
     """저장소 루트의 키를 읽고 Jev 분류기를 준비합니다."""
     roots = [folder for folder in [HERE, *HERE.parents]
@@ -99,6 +101,7 @@ def load_jev() -> TypeSafeClassifier:
     )
 
 
+@lru_cache(maxsize=1)
 def load_solar() -> ChatUpstage:
     """저장소 루트의 키로 수업에서 정한 Solar 모델을 준비합니다."""
     roots = [folder for folder in [HERE, *HERE.parents]
